@@ -1,4 +1,5 @@
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from typing import Optional
 from datetime import datetime
@@ -15,26 +16,45 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(lifespan=lifespan)
+app = FastAPI(
+    title="Task API",
+    description="A simple task/reminder API backed by a local SQLite database (`tasks.db`).",
+    version="0.1.0",
+    lifespan=lifespan,
+    openapi_tags=[{"name": "tasks", "description": "Create, read, update and delete tasks."}],
+)
+
+NOT_FOUND = {404: {"description": "Task not found"}}
+
+
+class DeleteResponse(BaseModel):
+    message: str = Field(examples=["Task deleted"])
+
+
+@app.get("/", include_in_schema=False)
+def root():
+    """Send visitors of the bare URL to the Swagger UI."""
+    return RedirectResponse(url="/docs")
 
 # Database file path
 DB_PATH = "tasks.db"
 
 
 class Task(BaseModel):
-    id: str = Field(default_factory=lambda: str(uuid4()))
-    title: str
-    description: Optional[str] = None
-    completed: bool = False
-    due_date: Optional[datetime] = None
-    created_at: datetime = Field(default_factory=datetime.now)
-    updated_at: datetime = Field(default_factory=datetime.now)
+    id: str = Field(default_factory=lambda: str(uuid4()), description="Unique task ID (auto-generated if omitted)")
+    title: str = Field(description="Short title of the task", examples=["Buy groceries"])
+    description: Optional[str] = Field(default=None, description="Optional longer details", examples=["Milk, eggs, bread"])
+    completed: bool = Field(default=False, description="Whether the task is done")
+    due_date: Optional[datetime] = Field(default=None, description="Optional due date (ISO 8601)")
+    created_at: datetime = Field(default_factory=datetime.now, description="When the task was created")
+    updated_at: datetime = Field(default_factory=datetime.now, description="When the task was last updated")
 
 
 class TaskUpdate(BaseModel):
-    title: Optional[str] = None
+    """Only the fields you send are changed."""
+    title: Optional[str] = Field(default=None, examples=["Buy groceries"])
     description: Optional[str] = None
-    completed: Optional[bool] = None
+    completed: Optional[bool] = Field(default=None, examples=[True])
     due_date: Optional[datetime] = None
 
 
@@ -69,7 +89,7 @@ def init_db():
         """)
 
 
-@app.get("/tasks")
+@app.get("/tasks", response_model=list[Task], tags=["tasks"], summary="List all tasks")
 def get_tasks():
     with get_db() as conn:
         cursor = conn.execute("SELECT * FROM tasks")
@@ -87,7 +107,7 @@ def get_tasks():
         return tasks
 
 
-@app.post("/tasks")
+@app.post("/tasks", response_model=Task, tags=["tasks"], summary="Create a task")
 def create_task(task: Task):
     with get_db() as conn:
         # Convert datetime objects to ISO format strings for storage
@@ -105,7 +125,7 @@ def create_task(task: Task):
         return task
 
 
-@app.get("/tasks/{task_id}")
+@app.get("/tasks/{task_id}", response_model=Task, tags=["tasks"], summary="Get a task by ID", responses=NOT_FOUND)
 def get_task(task_id: str):
     with get_db() as conn:
         cursor = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,))
@@ -125,7 +145,7 @@ def get_task(task_id: str):
         return Task(**task_dict)
 
 
-@app.put("/tasks/{task_id}")
+@app.put("/tasks/{task_id}", response_model=Task, tags=["tasks"], summary="Update a task by ID", responses=NOT_FOUND)
 def update_task(task_id: str, updated_task: TaskUpdate):
     with get_db() as conn:
         cursor = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,))
@@ -162,7 +182,7 @@ def update_task(task_id: str, updated_task: TaskUpdate):
         return Task(**task_dict)
 
 
-@app.delete("/tasks/{task_id}")
+@app.delete("/tasks/{task_id}", response_model=DeleteResponse, tags=["tasks"], summary="Delete a task by ID", responses=NOT_FOUND)
 def delete_task(task_id: str):
     with get_db() as conn:
         cursor = conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
@@ -174,4 +194,4 @@ def delete_task(task_id: str):
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="127.0.0.1", port=8000)
