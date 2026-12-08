@@ -3,6 +3,8 @@ from langchain.agents import create_agent
 from langchain.chat_models import init_chat_model
 from langchain_core.messages import HumanMessage, AIMessage
 import asyncio
+from pathlib import Path
+import sys
 import traceback
 
 # Any Ollama model that lists `tools` works. Larger ones (e.g. llama3.1:8b, ~5 GB) follow instructions more reliably.
@@ -33,32 +35,30 @@ def get_message_content(msg):
 async def main():
     try:
         print("Initializing MCP client and agent...")
-
-        # FILL_THIS_IN: Initialize the MCP client with server configuration
-        # Hint: Use MultiServerMCPClient with a dictionary containing:
-        #   - A key for the server name (e.g., "task-manager")
-        #   - A nested dictionary with "transport", "command", and "args" keys
-        #   - transport: which one starts the server as a local process?
-        #   - command should be the path to your Python interpreter
-        #   - args should be a list with the path to task_mcp_server.py
-        client = None
-
-        # FILL_THIS_IN: Get the tools from the MCP client
-        # Hint: Which operation asks the connected server what it exposes?
-        tools = None
-
+        solution_root = Path(__file__).resolve().parents[1]
+        client = MultiServerMCPClient(
+            {
+                "task-manager": {
+                    "transport": "stdio",
+                    "command": sys.executable,
+                    "args": [
+                        str(
+                            solution_root
+                            / "mcp_server"
+                            / "task_mcp_server.py"
+                        )
+                    ],
+                }
+            }
+        )
+        tools = await client.get_tools()
         # Initialize Ollama chat model explicitly
         model = init_chat_model(MODEL, model_provider="ollama")
-
-        # FILL_THIS_IN: Create an agent with the model and tools
-        # Hint: What two capabilities must the agent combine?
-        agent = None
-
+        agent = create_agent(model, tools)
         print("Ready! Type your message (or 'quit'/'exit'/'q' to end):\n")
 
-        # FILL_THIS_IN: Initialize an empty list to maintain conversation history
-        # Hint: This will store HumanMessage and AIMessage objects
-        messages = None
+        # Maintain conversation history
+        messages = []
 
         while True:
             try:
@@ -73,9 +73,8 @@ async def main():
                 if not user_input:
                     continue
 
-                # FILL_THIS_IN: Add user message to history
-                # Hint: What does the agent need to see this turn?
-                pass
+                # Add user message to history
+                messages.append(HumanMessage(content=user_input))
 
                 # Invoke agent with conversation history
                 response = await agent.ainvoke({"messages": messages})
@@ -104,12 +103,9 @@ async def main():
                                 if get_message_role(msg) == "assistant"
                             ]
                             if assistant_messages:
-                                assistant_response = get_message_content(
-                                    assistant_messages[-1]
-                                )
-                                # FILL_THIS_IN: Add the new assistant message to history
-                                # Hint: What should the next turn see?
-                                pass
+                                assistant_response = get_message_content(assistant_messages[-1])
+                                # Add the new assistant message to history
+                                messages.append(assistant_messages[-1])
                         else:
                             # Fallback: get any assistant message from response
                             assistant_messages = [
@@ -118,15 +114,12 @@ async def main():
                                 if get_message_role(msg) == "assistant"
                             ]
                             if assistant_messages:
-                                assistant_response = get_message_content(
-                                    assistant_messages[-1]
-                                )
+                                assistant_response = get_message_content(assistant_messages[-1])
                                 # Only add if not already in history (check by content and role)
                                 last_msg = assistant_messages[-1]
                                 msg_already_exists = any(
                                     get_message_role(m) == get_message_role(last_msg)
-                                    and get_message_content(m)
-                                    == get_message_content(last_msg)
+                                    and get_message_content(m) == get_message_content(last_msg)
                                     for m in messages
                                 )
                                 if not msg_already_exists:

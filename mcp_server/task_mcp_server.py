@@ -26,15 +26,18 @@ def get_tasks() -> list[dict] | str:
 def create_task(
     title: str,
     description: Optional[str] = None,
-    completed: bool = False,
+    completed: Optional[bool] = None,
 ) -> dict | str:
+    """Create a new task. Requires a title; description and completed status
+    are optional (completed defaults to false)."""
     try:
         response = requests.post(
             f"{API_BASE_URL}/tasks",
             json={
                 "title": title,
                 "description": description or "",
-                "completed": completed,
+                # Small models often send null for optional args; treat it as "not done".
+                "completed": bool(completed),
             },
         )
         response.raise_for_status()
